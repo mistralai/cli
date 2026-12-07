@@ -609,7 +609,13 @@ main() {
 
   local tmp
   tmp="$(mktemp -d)"
-  trap "rm -rf $(printf '%q' "$tmp")" EXIT
+  # The binary is copied next to its destination, then renamed (see below).
+  local staged="$INSTALL_DIR/.mistral.tmp.$$"
+  trap "rm -rf $(printf '%q' "$tmp") $(printf '%q' "$staged")" EXIT
+  # Exit through the EXIT trap on Ctrl-C too, so the cleanup still runs.
+  # Not `kill -INT $$`: macOS bash 3.2 then dies without running the EXIT trap.
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   if ! download "${base}/${asset}" "$tmp/$asset"; then
     error "Failed to download ${base}/${asset}"
@@ -641,8 +647,11 @@ main() {
 
   repair_macos_signature "$tmp/$asset"
 
+  # GNU install (Linux) rewrites its destination in place, so an interrupted
+  # or failed copy would leave a broken mistral. Copy next to it, then rename.
   mkdir -p "$INSTALL_DIR"
-  install -m 0755 "$tmp/$asset" "$INSTALL_DIR/mistral"
+  install -m 0755 "$tmp/$asset" "$staged"
+  mv -f "$staged" "$INSTALL_DIR/mistral"
   success "Installed mistral to ${INSTALL_DIR}/mistral"
 
   case ":$PATH:" in
